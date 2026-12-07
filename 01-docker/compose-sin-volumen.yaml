@@ -1,0 +1,9 @@
+services:
+  web:
+    image: torneo:1
+    ports:
+      - "8000:8000"
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: torneo

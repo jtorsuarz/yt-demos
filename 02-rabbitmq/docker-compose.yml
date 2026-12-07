@@ -1,0 +1,85 @@
+# Demo of «Qué es RabbitMQ y cuándo usarlo» (episode 2 of the series). One profile per step of the video:
+#   docker compose --profile paso2 up --build
+# Between steps, start from a clean broker: docker compose --profile pasoN down -v
+# How to run each step: README.md.
+
+x-app: &app
+  build: ./app
+  environment:
+    RABBIT: rabbitmq
+    SEGUNDOS_CORREO: "20"
+  volumes:
+    - buzon:/buzon
+    - datos:/datos
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+
+x-tienda: &tienda
+  <<: *app
+  ports:
+    - "8000:8000"
+  networks:
+    default:
+      aliases: [tienda]
+
+x-consumidor: &consumidor
+  <<: *app
+  restart: on-failure
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.1-management # pinned so the demo runs as recorded (README)
+    hostname: rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672" # panel: http://localhost:15672 (guest / guest)
+    volumes:
+      - datos-rabbit:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
+  # Step 1 (chapter 1): the purchase waits for the mail server.
+  tienda-1:
+    <<: *tienda
+    profiles: [paso1]
+    command: python paso1_tienda_lenta.py
+
+  # Step 2 (chapter 2): the purchase leaves a note in a durable queue; a consumer sends the email.
+  tienda-2:
+    <<: *tienda
+    profiles: [paso2, paso3, paso3b]
+    command: python paso2_tienda.py
+  consumidor-2:
+    <<: *consumidor
+    profiles: [paso2]
+    command: python paso2_consumidor.py
+
+  # Step 3 (chapter 3): ack after sending. Chapters 4 and 5 reuse it (README):
+  # ten consumers with --scale consumidor-3=10, and the mail server down with the CAIDO file.
+  consumidor-3:
+    <<: *consumidor
+    profiles: [paso3]
+    command: python paso3_consumidor.py
+
+  # Step 3b (extra, not on screen): the check that does not send an email twice.
+  consumidor-3b:
+    <<: *consumidor
+    profiles: [paso3b]
+    command: python paso3b_consumidor.py
+
+  # Buys tickets against whichever shop is running: docker compose run --rm comprar [cuántas] [correo] [producto]
+  comprar:
+    build: ./app
+    profiles: [herramientas]
+    entrypoint: ["python", "comprar.py"]
+    volumes:
+      - buzon:/buzon # to switch the simulated mail server off and on (chapter 5, README)
+
+volumes:
+  buzon:
+  datos:
+  datos-rabbit:
