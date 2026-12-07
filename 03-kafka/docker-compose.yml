@@ -1,0 +1,71 @@
+# Demo del vídeo «Qué es Kafka y cuándo usarlo» (serie de vídeos largos, 3 de 4).
+# Un Kafka de un solo servidor (modo KRaft, sin ZooKeeper), el juego de Carla y sus programas lectores.
+# Cómo se usa: README.md.
+
+x-lector: &lector
+  build: .
+  entrypoint: ["python", "lector.py"]
+  volumes:
+    - datos:/datos
+  depends_on:
+    kafka:
+      condition: service_healthy
+  profiles: ["demo"]
+
+services:
+  kafka:
+    image: apache/kafka:4.3.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+
+  # Antes: el juego avisa a tres programas y no guarda la partida (no usa Kafka).
+  antes:
+    build: .
+    entrypoint: ["python", "antes.py"]
+    profiles: ["demo"]
+
+  # Después: el juego escribe un evento en «partidas».
+  juego:
+    build: .
+    entrypoint: ["python", "juego.py"]
+    command: ["3"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    profiles: ["demo"]
+
+  # Los programas que leen; cada uno es un grupo con su propio offset.
+  ranking:
+    <<: *lector
+    environment:
+      GRUPO: ranking
+  logros:
+    <<: *lector
+    environment:
+      GRUPO: logros
+  recompensas:
+    <<: *lector
+    environment:
+      GRUPO: recompensas
+  antitrampas:
+    <<: *lector
+    environment:
+      GRUPO: antitrampas
+
+volumes:
+  datos:
